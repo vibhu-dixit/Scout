@@ -1,0 +1,8 @@
+{
+  "name": "@scout/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./*.ts"
+  }
+}

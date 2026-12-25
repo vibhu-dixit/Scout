@@ -1,0 +1,8 @@
+{
+  "name": "@scout/api",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./*.ts"
+  }
+}

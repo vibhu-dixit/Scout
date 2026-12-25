@@ -1,0 +1,9 @@
+{
+  "name": "@scout/optimization",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./*": "./*.ts"
+  }
+}
