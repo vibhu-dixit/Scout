@@ -36,11 +36,17 @@ The simulator knows each pending candidate's eventual outcome. The forecast and 
 | `db/` | [postgres.ts](db/postgres.ts) | Connects to PostgreSQL through a connection pool and runs parameterized queries and transactions with Drizzle. |
 | `db/` | [local.ts](db/local.ts) | Implements the same store interface with embedded PGlite for local runs and tests. |
 | `db/` | [setup.ts](db/setup.ts) | Entry point for `bun run db:setup`. Opens PostgreSQL using `DATABASE_URL`, migrates, seeds and closes the connection. |
-| `api/` | [package.json](api/package.json) | Declares the API workspace. The authenticated procedures and HTTP handlers arrive in phase 7. |
+| `db/` | [campaign.ts](db/campaign.ts) | Creates projects, saves forecast snapshots and processes campaign hours in transactions. Reserves hours and money, deduplicates events and handles cancellation and recovery. |
+| `api/` | [procedures.ts](api/procedures.ts) | Defines the nine validated operations for directory search, projects, referral discovery and campaign control. |
+| `api/` | [server.ts](api/server.ts) | Checks the operator session and request origin, handles login and logout, and routes local requests. |
+| `api/` | [trpc.ts](api/trpc.ts) | Maps the shared operations to tRPC queries and mutations and exposes the HTTP transport. |
+| `api/` | [main.ts](api/main.ts) | Starts the Bun API with PostgreSQL, tRPC and Trigger.dev dispatch. Checks for unfinished work at startup. |
+| `api/` | [local.ts](api/local.ts) | Starts the local API using PGlite and a timer that runs the same campaign transitions. |
+| `api/` | [package.json](api/package.json) | Declares the API workspace. The entry points below share procedure definitions. |
 
 Each workspace has a `package.json` declaring its `@scout/<folder>` name and TypeScript exports. The six engine packages expose `index.ts` as their main entry point. The database and API packages use named subpaths.
 
 ## Where to look next
 
 - [Engine tests](../tests/engine.test.ts) cover eligibility, referral cycles, forecast replay, deadline boundaries and channel learning.
-- [Trigger.dev tasks](../trigger/tasks.ts) coordinate background execution. They depend on the campaign persistence code scheduled for phase 7. The in-memory engine runs independently.
+- [Trigger.dev tasks](../trigger/tasks.ts) coordinate background execution. They call the database operations in [campaign.ts](db/campaign.ts). The in-memory engine runs independently.

@@ -1,100 +1,115 @@
 # Scout
 
-Scout estimates whether a research team can recruit enough qualified professionals within a budget and deadline. It uses synthetic expert profiles, referral networks and simulated responses. No real candidates are contacted.
+Scout helps a research team decide whether it can recruit enough specialists by a deadline and within budget. It ranks qualified experts, estimates the chance of success, then runs a simulated campaign that changes its outreach strategy as responses arrive.
 
-## Example
+The directory, professional relationships and responses are synthetic. Scout sends no messages to real people. The forecasts describe the simulation and should be interpreted within that model.
 
-A research team needs 40 penetration testers with at least five years of experience and an assessment score of 80% or higher. Each expert must be available for 10 hours. The team has $50,000 and 72 hours to confirm the group.
+## What you can do
 
-With the default directory and seed 42, Scout finds **135 eligible experts**. A 10,000-trial forecast estimates **85.43% fulfillment**, 39.84 expected confirmations and $39,278 in projected spending. These figures describe the synthetic model.
+Suppose a lab needs **40 penetration testers** with five years of experience, an assessment score of at least 80% and ten available hours each. It has **$50,000 and 72 hours** to confirm the group.
 
-## What is available
+The default directory contains 2,000 experts across six domains. With seed 42, Scout identifies 135 eligible experts. Across 10,000 trials it estimates an **85.43% chance of fulfillment**, 39.84 expected confirmations and $39,277 in projected spending. You can compare a higher budget, a longer deadline or a smaller target before launching a campaign.
 
-This repository publishes the existing implementation in stages. **Phases 1–6 are available.** You can run the forecast, simulate campaigns and compare allocation strategies in memory. The Trigger.dev task definitions depend on the database operations in phase 7. The web interface and end-to-end tests arrive in phase 8.
-
-| Phase | Contents |
+| View | What it shows |
 | --- | --- |
-| 1 | Bun workspaces, TypeScript, Next.js and local PostgreSQL configuration |
-| 2 | [Seeded directory](packages/simulator/directory.ts), [database schema](packages/db/schema.ts) and [migration](packages/db/migrations/0000_scout.sql) |
-| 3 | [Eligibility and ranking](packages/matching/index.ts), [referral search](packages/recruitment/index.ts) |
-| 4 | [Monte Carlo feasibility model](packages/feasibility/index.ts) |
-| 5 | [Campaign steps](packages/recruitment/campaign.ts), [simulated responses](packages/simulator/index.ts) and [Trigger.dev tasks](trigger/tasks.ts) |
-| 6 | [Adaptive channel allocation](packages/optimization/index.ts) and [engine tests](tests/engine.test.ts) |
-| 7–9 | Transactional recovery, authenticated API, operator interface, tests and benchmarks |
+| Dashboard | Project status, progress, forecast and budget usage across campaigns. |
+| Create project | Required skills, experience, quality, headcount, hours, budget, deadline, optional rate ceiling and seed. |
+| Expert directory | Searchable profiles with skills, rates, availability, reliability and project history. |
+| Network explorer | Ranked candidates, score contributions and referral paths. Compare breadth-first and best-first search. |
+| Feasibility report | Probability of meeting all constraints, confirmation distribution, estimated spending, timing and alternative scenarios. |
+| Campaign monitor | Live confirmations, outstanding jobs, reserved funds, channel performance, forecast history and recent failures. |
 
-## Try matching and discovery
+Each expert must have **every required skill**. The default seed gives each profile skills from a single domain, so some cross-domain combinations have no matches. An existing database can contain a larger directory. Running setup again preserves its profiles and history.
 
-Install Bun 1.4.2 and run `bun install` from the repository root. This example runs in memory without a database or a Trigger.dev account.
+## How the platform works
 
-```sh
-bun -e "import { directory } from './packages/simulator/directory'; import { discover } from './packages/recruitment'; import { example } from './packages/shared'; const result = discover(directory(), example); console.log({ eligible: result.ranked.length, referrals: result.found, expanded: result.expanded }); console.table(result.ranked.slice(0, 5).map(e => ({ id: e.id, score: e.score, channel: e.channel })))"
-```
+The [Next.js interface](apps/web/app/page.tsx) sends requests through a same-origin proxy to the Bun API. The [tRPC router](packages/api/trpc.ts) connects queries and mutations to [shared procedures](packages/api/procedures.ts). Zod validates project inputs, and the [HTTP handler](packages/api/server.ts) checks the operator session and the origin of writes.
 
-The [example requirements](packages/shared/index.ts) use integer cents for money and hours for time. The default seed creates 2,000 profiles across six domains. Each profile has skills from one domain, so requiring skills from different domains can yield an empty shortlist.
+Creating a project saves its requirements and queues the initial assessment. Approval starts a campaign. PostgreSQL keeps the state needed to resume work, and the dashboard polls for progress while jobs run.
 
-Scout checks every required skill, experience, available hours, quality, individual affordability and any hourly ceiling. Eligible experts are ranked by skill proficiency (40%), quality (25%), reliability (20%) and availability (15%). Each result includes the contribution of each factor.
+### Drizzle and PostgreSQL
 
-Referral discovery starts from up to five highly ranked pool members. Both search modes stop at three hops or 100 expansions and retain the first path to each expert. For the example, best-first finds 50 qualified referrals in 85 expansions. Passing `"bfs"` as the third argument finds 52 in 90 expansions.
+The [Drizzle schema](packages/db/schema.ts) defines 14 tables covering profiles, skills, referrals, projects, campaigns, applications, reservations, jobs, events, forecasts and the budget ledger. The [initial SQL migration](packages/db/migrations/0000_scout.sql) creates the tables, keys and indexes. The [store](packages/db/store.ts) records applied migrations and seeds an empty directory. The [PostgreSQL adapter](packages/db/postgres.ts) uses Drizzle to bind SQL parameters and run transactions through a connection pool.
 
-## Run a forecast and campaign
+The [campaign transaction](packages/db/campaign.ts) connects the hiring decision to the financial records. For example, a candidate asking $100 per hour for ten hours through a referral requires a **$1,000 compensation hold** and a **$15 outreach fee**.
 
-After `bun install`, run these commands from the repository root. Both use the same seeded directory and work without PostgreSQL or Trigger.dev credentials.
+1. Scout locks the project and candidate rows in a consistent order, then checks hours reserved by other campaigns.
+2. It writes the application and outreach job, holds the expert's hours and compensation, and charges the fee in one transaction.
+3. A confirmation books the hours and commits the compensation. A decline, timeout or cancellation releases the hold. The outreach fee stays charged.
+4. Before committing, Scout checks that the ledger equals committed spending plus outstanding holds and stays within budget. A failed check rolls back the step.
 
-```sh
-bun -e "import { directory } from './packages/simulator/directory'; import { discover } from './packages/recruitment'; import { example } from './packages/shared'; import { forecast } from './packages/feasibility'; console.log(forecast(example, discover(directory(), example).ranked))"
-bun test tests/engine.test.ts
-```
+Unique application and event keys prevent duplicate responses from charging the same expert twice. Forecast snapshots preserve the assumptions and results for each scenario and campaign hour.
 
-To compare campaigns, save the following as `compare.ts` in the repository root and run `bun compare.ts`.
+### Trigger.dev
 
-```ts
-import { directory } from "./packages/simulator/directory"
-import { discover } from "./packages/recruitment"
-import { advance, totals } from "./packages/recruitment/campaign"
-import { example, presets, strategies, type State } from "./packages/shared"
+[Trigger.dev tasks](trigger/tasks.ts) run the work outside the web request. In development, Trigger.dev Cloud coordinates runs and displays logs while the worker runs locally with access to PostgreSQL. [Worker configuration](trigger.config.ts) controls run duration and retry behavior.
 
-const { ranked } = discover(directory(), example)
-for (const preset of presets) {
-  for (const strategy of strategies) {
-    let state: State = { hour: 0, attempts: [] }
-    while (true) {
-      const next = advance(example, ranked, state, preset, strategy)
-      if (next.status !== "running") {
-        const result = totals(next.attempts)
-        console.log(preset, strategy, next.status, next.hour, result.confirmed, result.committed / 100)
-        break
-      }
-      state = next
-    }
-  }
-}
-```
+| Task | Responsibility |
+| --- | --- |
+| `estimate-feasibility` | Computes the initial forecast and three alternatives, then marks the project ready. |
+| `run-campaign` | Coordinates the campaign, reads persisted progress, waits between virtual hours and stops at a terminal state. |
+| `discover-experts` | Builds and saves the ranked shortlist from current availability and referral links. |
+| `optimize-strategy` | Advances the clock, processes due responses and chooses the next outreach batch. |
+| `process-response` | Simulates a candidate's response and records its due hour. The worker can process up to 20 jobs concurrently. |
+| `recalculate-feasibility` | Saves a new forecast after a batch of responses using current progress, spending and remaining supply. |
 
-Each line shows the preset, strategy, final status, elapsed hours, confirmed experts and committed spending in dollars. With seed 42, Thompson sampling confirms all 40 experts in 39 hours under Normal. Under Failure stress, it confirms 37 by the 72-hour deadline. A single seed illustrates the behavior of a strategy. The full benchmark arrives in phase 9.
+A simulated hour is paced at two seconds plus processing time. Candidate jobs use idempotency keys, and campaign updates check the expected hour and worker generation. If a run fails, Scout can pause the campaign. **Resume** starts a new generation from the saved state. Real task retries appear in Trigger.dev, while simulated provider failures appear in the campaign monitor.
 
-### How allocation adapts
+### Decision engine
 
-Scout can have up to 20 outstanding jobs. It reserves compensation for each pending candidate and charges the outreach fee. A confirmation commits the compensation. A failed attempt releases the hold. Responses due at the deadline count toward fulfillment.
+| Component | Role |
+| --- | --- |
+| [Directory](packages/simulator/directory.ts) | Creates repeatable profiles and a directed referral network from a seed. |
+| [Matching](packages/matching/index.ts) | Filters by requirements and ranks eligible experts by proficiency, quality, reliability and availability. |
+| [Discovery](packages/recruitment/index.ts) | Searches referrals with depth and expansion limits, tracks paths and removes duplicates. |
+| [Forecasting](packages/feasibility/index.ts) | Runs Monte Carlo trials with budget and deadline limits, then relaxes those limits to estimate demand and identify supply shortages. |
+| [Simulation](packages/simulator/index.ts) | Generates responses, delays, withdrawals, screening failures, retries and duplicate events. |
+| [Allocation](packages/optimization/index.ts) | Uses Thompson sampling to balance observed conversion, time and cost across the expert pool, referrals and outbound outreach. Fixed and epsilon-greedy strategies provide comparisons. |
+| [Campaign steps](packages/recruitment/campaign.ts) | Tracks pending, confirmed and failed attempts and enforces capacity, spending and deadline limits. |
 
-- **Thompson sampling** starts each channel with a Beta(1,1) prior. Each confirmation increases alpha. Declines, timeouts, withdrawals and screening failures increase beta. Provider failures and cancellations are excluded. Scout weighs each sampled conversion rate against the time remaining and the candidate's cost.
-- **Fixed allocation** favors the viable channel with the fewest attempts.
-- **Epsilon-greedy** uses the estimated conversion rate and explores a random viable channel 10% of the time.
+The optimizer learns from completed outcomes. The simulator keeps its underlying probabilities separate so the strategy must adapt to what it observes.
 
-The simulator keeps its response probabilities separate from the optimizer. **Conversion shift** halves the pool response probability halfway through the deadline. **Failure stress** increases delays, retries, withdrawals and duplicate events.
+## Run Scout
 
-## Set up PostgreSQL
+Use Bun 1.4.2 and Node 22. Run commands from the repository root.
 
-Copy [the environment template](.env.example) to `.env` and keep the database URL pointed at your local instance. Start Docker Desktop, then run these commands from the repository root.
+### Local demo
 
 ```sh
+bun install
+bun run dev:local
+```
+
+Open [Scout](http://127.0.0.1:3000) and sign in with the temporary operator secret printed by the launcher. The local mode uses PGlite in `.scout/data`, a local HTTP adapter and a timer. It runs the same decision engine and database operations without Docker or a Trigger.dev account.
+
+### PostgreSQL, Drizzle, tRPC and Trigger.dev
+
+Copy [the environment template](.env.example) to `.env`. Keep the local database URL and origin, then set these values.
+
+| Variable | Value |
+| --- | --- |
+| `SCOUT_SECRET` | A private operator password of at least 16 characters. |
+| `TRIGGER_PROJECT_REF` | Your Trigger.dev project reference. |
+| `TRIGGER_SECRET_KEY` | Your Trigger.dev Development API key. |
+
+Start Docker Desktop. In the first terminal, run the following commands and sign in to Trigger.dev if prompted.
+
+```sh
+bun install
 docker compose up -d --wait
 bun run db:setup
+bun run worker
 ```
 
-The setup applies the migration and seeds an empty directory. Repeating it preserves existing profiles and campaign records. Keep local credentials in `.env`.
+Leave the worker running once it lists the six tasks. In a second terminal, run `bun run dev`. Sign in at [http://127.0.0.1:3000](http://127.0.0.1:3000) with `SCOUT_SECRET`.
 
-## How feasibility works
+For a first run, select **New project**, change the target to four and choose **Estimate feasibility**. Inspect `estimate-feasibility` in Trigger.dev. Once the report is ready, choose **Normal** and select **Approve & launch**. Follow `run-campaign` and its child jobs alongside the monitor.
 
-The forecast runs 10,000 seeded trials by default. Each trial models response times, acceptance, screening and availability while tracking outreach fees, compensation and outstanding holds. A trial succeeds only when enough experts confirm by the deadline within budget.
+## Tests and experiments
 
-A paired run relaxes the budget and deadline to estimate the spending and time needed to reach the target. When the available supply still falls short, Scout records supply exhaustion. A low probability can therefore reflect a shortage of qualified people even when the project has money and time left.
+- `bun run test` checks the engine and database operations. Set `TEST_DATABASE_URL` to an isolated PostgreSQL database to test the Drizzle adapter instead of PGlite.
+- `bun run check` checks TypeScript. `bun run build` builds the Next.js app.
+- Run `bunx playwright install chromium` once, then `bun run e2e` with ports 3000 and 3001 free.
+- `bun run benchmark` regenerates the [benchmark report](docs/BENCHMARK.md). The 6,000 simulated campaigns recorded zero budget violations. In the example's conversion-shift scenario, Thompson sampling achieved 99% fulfillment against 90% for fixed allocation. Both achieved 9% under failure stress.
+
+[Package guide](packages/README.md) · [Product requirements](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [Algorithms](docs/ALGORITHMS.md)
