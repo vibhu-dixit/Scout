@@ -10,12 +10,16 @@ export type Directory = Output<"directory">
 export async function call<K extends keyof Routes>(name: K, input: z.input<Routes[K]["input"]>): Promise<Output<K>> {
   const mutation = ["create", "approve", "cancel", "resume"].includes(name)
   const query = mutation ? "" : "?input=" + encodeURIComponent(JSON.stringify(input))
-  const response = await fetch("/api/trpc/" + name + query, {
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  if (mutation) headers["Idempotency-Key"] = crypto.randomUUID()
+  const send = () => fetch("/api/trpc/" + name + query, {
     method: mutation ? "POST" : "GET",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: mutation ? JSON.stringify(input) : undefined,
     cache: "no-store",
   })
+  // A lost response can be retried with the same request key.
+  const response = await send().catch(() => send())
   const data = await response.json()
   if (response.status === 401) window.dispatchEvent(new Event("signedout"))
   if (!response.ok || data.error) throw Error(data.error?.message ?? "Request failed")

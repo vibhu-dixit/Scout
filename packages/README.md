@@ -30,9 +30,11 @@ The simulator knows each pending candidate's eventual outcome. The forecast and 
 
 | Folder | File | Responsibility |
 | --- | --- | --- |
-| `db/` | [schema.ts](db/schema.ts) | Declares the 14 Drizzle tables, relationships, constraints and indexes for the directory, projects, campaigns and spending. |
+| `db/` | [schema.ts](db/schema.ts) | Declares the 16 Drizzle tables, relationships, constraints and indexes for the directory, projects, campaigns and spending. |
 | `db/migrations/` | [0000_scout.sql](db/migrations/0000_scout.sql) | Creates the initial PostgreSQL tables and indexes. |
-| `db/` | [store.ts](db/store.ts) | Defines the query and transaction interfaces, applies the migration, seeds an empty directory and loads the network. Search returns 20 profiles per page and subtracts active reservations from available hours. |
+| `db/migrations/` | [0001_dispatch.sql](db/migrations/0001_dispatch.sql) | Adds mutation receipts and a durable queue. Enqueues existing active projects during upgrade. |
+| `db/` | [dispatch.ts](db/dispatch.ts) | Deduplicates keyed writes, claims queued work with a lease and retries failed submissions. |
+| `db/` | [store.ts](db/store.ts) | Defines the query and transaction interfaces, applies the migrations, seeds an empty directory and loads the network. Search returns 20 profiles per page and subtracts active reservations from available hours. |
 | `db/` | [postgres.ts](db/postgres.ts) | Connects to PostgreSQL through a connection pool and runs parameterized queries and transactions with Drizzle. |
 | `db/` | [local.ts](db/local.ts) | Implements the same store interface with embedded PGlite for local runs and tests. |
 | `db/` | [setup.ts](db/setup.ts) | Entry point for `bun run db:setup`. Opens PostgreSQL using `DATABASE_URL`, migrates, seeds and closes the connection. |
@@ -40,7 +42,7 @@ The simulator knows each pending candidate's eventual outcome. The forecast and 
 | `api/` | [procedures.ts](api/procedures.ts) | Defines the nine validated operations for directory search, projects, referral discovery and campaign control. |
 | `api/` | [server.ts](api/server.ts) | Checks the operator session and request origin, handles login and logout, and routes local requests. |
 | `api/` | [trpc.ts](api/trpc.ts) | Maps the shared operations to tRPC queries and mutations and exposes the HTTP transport. |
-| `api/` | [main.ts](api/main.ts) | Starts the Bun API with PostgreSQL, tRPC and Trigger.dev dispatch. Checks for unfinished work at startup. |
+| `api/` | [main.ts](api/main.ts) | Starts the Bun API with PostgreSQL, tRPC and Trigger.dev dispatch. Relays queued jobs to Trigger.dev and records accepted run IDs. |
 | `api/` | [local.ts](api/local.ts) | Starts the local API using PGlite and a timer that runs the same campaign transitions. |
 | `api/` | [package.json](api/package.json) | Declares the API workspace. The entry points below share procedure definitions. |
 

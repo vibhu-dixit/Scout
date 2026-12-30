@@ -5,6 +5,7 @@ import { stats } from "../optimization"
 import { simulate } from "../simulator"
 import { fees, type Application, type Candidate, type Preset, type Project } from "../shared"
 import { network, type Store, type Query } from "./store"
+import { enqueue, mutate } from "./dispatch"
 
 export type RecordRow = { id: string; status: string; requirements: Project; created_at: string }
 type Campaign = {
@@ -24,8 +25,13 @@ export async function projectRow(q: Query, id: string, lock = false) {
 }
 
 export async function recoverable(q: Query) {
-  return q<{ id: string; status: string; generation: number }>(
-    "SELECT id,status,coalesce(generation,0) AS generation FROM projects p LEFT JOIN campaigns c ON c.project_id=p.id WHERE status IN ('assessing','running')",
+  return q<{ id: string; task: "assess" | "campaign"; generation: number }>(
+    `SELECT p.id,d.task,d.generation FROM projects p JOIN dispatch_queue d ON d.project_id=p.id
+    LEFT JOIN campaigns c ON c.project_id=p.id
+    WHERE d.run_id IS NOT NULL AND (
+      (p.status='assessing' AND d.task='assess') OR
+      (p.status='running' AND d.task='campaign' AND c.generation=d.generation)
+    )`,
   )
 }
 
@@ -35,8 +41,12 @@ export async function pause(db: Store, id: string, generation: number, error: un
       "UPDATE projects SET status='paused' WHERE id=$1 AND status='running' AND EXISTS (SELECT 1 FROM campaigns WHERE project_id=$1 AND generation=$2) RETURNING id",
       [id, generation],
     )
-    if (updated.length)
-      await q("UPDATE campaigns SET error=$2 WHERE project_id=$1 AND generation=$3", [id, String(error), generation])
+    if (updated.length) {
+      console.error(JSON.stringify({ event: "campaign_paused", id, generation, error: (error as Error)?.name }))
+      await q("UPDATE campaigns SET error=$2 WHERE project_id=$1 AND generation=$3", [
+        id, "Worker stopped. Resume to retry the campaign.", generation,
+      ])
+    }
   })
 }
 
@@ -49,23 +59,28 @@ export async function applications(q: Query, id: string) {
   )
 }
 
-export async function create(db: Store, p: Project) {
-  const id = crypto.randomUUID()
-  await db.transaction(async (q) => {
+export async function create(db: Store, p: Project, key?: string) {
+  return mutate(db, key, ["create", p], async (q) => {
+    const id = crypto.randomUUID()
     const skills = await q("SELECT name FROM skills WHERE name IN (SELECT jsonb_array_elements_text($1::jsonb))", [
       JSON.stringify(p.skills),
     ])
     if (skills.length !== p.skills.length) throw Error("Unknown skill")
     await q("INSERT INTO projects(id,requirements,status) VALUES ($1,$2,'assessing')", [id, JSON.stringify(p)])
     await q("INSERT INTO project_skills SELECT $1,jsonb_array_elements_text($2::jsonb)", [id, JSON.stringify(p.skills)])
+    await enqueue(q, id, "assess")
+    return id
   })
-  return id
 }
 
 async function save(q: Query, id: string, hour: number, scenario: string, p: Project, result: Forecast) {
   await q("INSERT INTO feasibility_snapshots VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [
     id, hour, scenario, JSON.stringify(p), JSON.stringify(result),
   ])
+}
+
+export async function failAssessment(db: Store, id: string) {
+  await db.query("UPDATE projects SET status='assessment_failed' WHERE id=$1 AND status='assessing'", [id])
 }
 
 export async function assess(db: Store, id: string) {
@@ -91,12 +106,13 @@ export async function assess(db: Store, id: string) {
   })
 }
 
-export async function approve(db: Store, id: string, preset: Preset) {
-  await db.transaction(async (q) => {
+export async function approve(db: Store, id: string, preset: Preset, key?: string) {
+  await mutate(db, key, ["approve", id, preset], async (q) => {
     const row = await projectRow(q, id, true)
     if (row.status !== "ready") throw Error("Only assessed projects can start")
     await q("INSERT INTO campaigns(project_id,preset,shortlist) VALUES ($1,$2,'[]')", [id, preset])
     await q("UPDATE projects SET status='running' WHERE id=$1", [id])
+    await enqueue(q, id, "campaign")
   })
 }
 
@@ -149,15 +165,16 @@ async function dispatch(q: Query, id: string, a: Application, hours: number, que
   if (!queued && a.retries) await event(q, id, a, "retry", "Provider retry ×" + a.retries, a.start)
 }
 
-export async function processResponse(db: Store, id: string, expertId: number) {
+export async function processResponse(db: Store, id: string, expertId: number, generation = 0) {
   await db.transaction(async (q) => {
     const [job] = await q<{ start_hour: number; requirements: Project; preset: Preset; expert: Candidate }>(
       `SELECT a.start_hour,p.requirements,c.preset,e AS expert
       FROM outreach_jobs j JOIN applications a USING(project_id,expert_id)
       JOIN projects p ON p.id=j.project_id JOIN campaigns c ON c.project_id=p.id
       CROSS JOIN LATERAL jsonb_array_elements(c.shortlist) e
-      WHERE j.project_id=$1 AND j.expert_id=$2 AND j.status='queued' AND (e->>'id')::int=$2 FOR UPDATE OF j`,
-      [id, expertId],
+      WHERE j.project_id=$1 AND j.expert_id=$2 AND j.status='queued' AND (e->>'id')::int=$2
+        AND p.status='running' AND c.generation=$3 FOR UPDATE OF j`,
+      [id, expertId, generation],
     )
     if (!job) return
     const a = simulate(job.expert, job.requirements, job.start_hour, job.preset)
@@ -168,7 +185,30 @@ export async function processResponse(db: Store, id: string, expertId: number) {
   })
 }
 
+async function unavailableExperts(q: Query, id: string, hours: number, ids: number[]) {
+  const unavailable = await q<{ id: number }>(
+    `SELECT e.id FROM experts e JOIN expert_reservations r ON r.expert_id=e.id
+    WHERE r.status<>'released' AND r.project_id<>$1
+    AND e.id IN (SELECT jsonb_array_elements_text($3::jsonb)::int)
+    GROUP BY e.id HAVING e.hours-sum(r.hours)<$2`,
+    [id, hours, JSON.stringify(ids)],
+  )
+  return new Set(unavailable.map((e) => e.id))
+}
+
+class ReservationConflict extends Error {}
+
 export async function tick(db: Store, id: string, generation: number, expectedHour: number, queued = false) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await tickOnce(db, id, generation, expectedHour, queued)
+    } catch (error) {
+      if (!(error instanceof ReservationConflict) || attempt >= 3) throw error
+    }
+  }
+}
+
+async function tickOnce(db: Store, id: string, generation: number, expectedHour: number, queued: boolean) {
   return db.transaction(async (q) => {
     const row = await projectRow(q, id, true)
     if (row.status !== "running") return false
@@ -177,19 +217,17 @@ export async function tick(db: Store, id: string, generation: number, expectedHo
     const p = row.requirements
     const attempts = await applications(q, id)
     if (attempts.some((a) => a.status === "pending" && a.due < 0)) throw Error("Outreach jobs still queued")
-    const ids = c.shortlist.map((e) => e.id)
-    // Lock in ID order before reading availability across overlapping campaigns.
-    await q("SELECT id FROM experts WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)::int) ORDER BY id FOR UPDATE", [
-      JSON.stringify(ids),
-    ])
-    const unavailable = await q<{ id: number }>(
-      `SELECT e.id FROM experts e JOIN expert_reservations r ON r.expert_id=e.id
-      WHERE r.status<>'released' AND r.project_id<>$1 GROUP BY e.id HAVING e.hours-sum(r.hours)<$2`,
-      [id, p.hours],
-    )
-    const blocked = new Set(unavailable.map((e) => e.id))
+    const blocked = await unavailableExperts(q, id, p.hours, c.shortlist.map((e) => e.id))
     const candidates = c.shortlist.filter((e) => !blocked.has(e.id))
     const next = advance(p, candidates, { hour: Math.max(0, c.hour), attempts }, c.preset, "thompson", queued)
+    const selected = next.started.map((e) => e.id)
+    if (selected.length) {
+      // Only lock the selected batch, then recheck after any competing transaction commits.
+      await q("SELECT id FROM experts WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)::int) ORDER BY id FOR UPDATE", [
+        JSON.stringify(selected),
+      ])
+      if ((await unavailableExperts(q, id, p.hours, selected)).size) throw new ReservationConflict()
+    }
     for (const a of next.resolved) await settle(q, id, a, next.hour)
     for (const a of next.started) await dispatch(q, id, a, p.hours, queued)
     for (const s of stats(next.attempts))
@@ -206,8 +244,6 @@ export async function tick(db: Store, id: string, generation: number, expectedHo
       "SELECT coalesce(sum(cents),0)::int AS total FROM budget_transactions WHERE project_id=$1", [id],
     )
     if (ledger.total !== progress.committed + progress.reserved || ledger.total > p.budget) throw Error("Ledger mismatch")
-    if (!queued && next.resolved.length)
-      await save(q, id, next.hour, "adaptive", p, forecast(p, candidates, next, 1000))
     console.info(JSON.stringify({ project: id, hour: next.hour, state: next.status, started: next.started.length, resolved: next.resolved.length }))
     return next.status === "running"
   })
@@ -219,29 +255,31 @@ export async function recalculate(db: Store, id: string, hour: number) {
   const attempts = await applications(db.query, id)
   if (!attempts.some((a) => a.due === hour && a.status !== "pending")) return
   const { requirements: p } = await projectRow(db.query, id)
-  const networkAtHour = await network(db.query)
-  const available = new Set(networkAtHour.experts.filter((e) => e.hours >= p.hours).map((e) => e.id))
-  const ranked = c.shortlist.filter((e) => available.has(e.id))
+  const blocked = await unavailableExperts(db.query, id, p.hours, c.shortlist.map((e) => e.id))
+  const ranked = c.shortlist.filter((e) => !blocked.has(e.id))
   await save(db.query, id, hour, "adaptive", p, forecast(p, ranked, { hour, attempts }, 1000))
 }
 
-export async function cancel(db: Store, id: string) {
-  await db.transaction(async (q) => {
+export async function cancel(db: Store, id: string, key?: string) {
+  await mutate(db, key, ["cancel", id], async (q) => {
     const row = await projectRow(q, id, true)
     if (!["running", "paused"].includes(row.status)) throw Error("Campaign already stopped")
     const [c] = await q<Campaign>("SELECT hour FROM campaigns WHERE project_id=$1", [id])
     for (const a of await applications(q, id))
       if (a.status === "pending") await settle(q, id, { ...a, status: "cancelled", due: c.hour }, c.hour)
     await q("UPDATE projects SET status='cancelled' WHERE id=$1", [id])
+    await q("UPDATE dispatch_queue SET run_id='cancelled' WHERE project_id=$1 AND run_id IS NULL", [id])
   })
 }
 
-export async function resume(db: Store, id: string) {
-  return db.transaction(async (q) => {
+export async function resume(db: Store, id: string, key?: string) {
+  return mutate(db, key, ["resume", id], async (q) => {
     const row = await projectRow(q, id, true)
     if (!["paused", "running"].includes(row.status)) throw Error("Campaign cannot resume")
     const [c] = await q<Campaign>("UPDATE campaigns SET error=NULL,generation=generation+1 WHERE project_id=$1 RETURNING generation", [id])
     await q("UPDATE projects SET status='running' WHERE id=$1", [id])
+    await q("UPDATE dispatch_queue SET run_id='superseded' WHERE project_id=$1 AND task='campaign' AND run_id IS NULL", [id])
+    await enqueue(q, id, "campaign", c.generation)
     return c.generation
   })
 }

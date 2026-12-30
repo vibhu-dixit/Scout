@@ -1,36 +1,39 @@
 import { local } from "../db/local"
 import { migrate, seedDirectory } from "../db/store"
-import { assess, tick, prepare, recoverable, pause } from "../db/campaign"
+import { assess, tick, prepare, recoverable, pause, recalculate, failAssessment } from "../db/campaign"
+import { startRelay, type Job } from "../db/dispatch"
 import { handler } from "./server"
-import type { Context } from "./procedures"
 
 const db = local(process.env.SCOUT_DATA ?? ".scout/data")
 await migrate(db)
 await seedDirectory(db)
 const pace = Number(process.env.SCOUT_PACE_MS ?? 2000)
-const ctx: Context = {
-  db,
-  dispatch: async (task, id, generation) => {
-    setTimeout(async () => {
-      try {
-        if (task === "assess") await assess(db, id)
-        else {
-          await prepare(db, id)
-          const [c] = await db.query<{ hour: number }>("SELECT hour FROM campaigns WHERE project_id=$1", [id])
-          let hour = c.hour
-          while (await tick(db, id, generation, hour++))
-            await new Promise((resolve) => setTimeout(resolve, pace))
-        }
-      } catch (e) {
-        console.error(e)
-        await pause(db, id, generation, e)
-      }
-    }, 0)
-  },
-}
-const fetch = handler(ctx, process.env.SCOUT_SECRET ?? "")
+const fetch = handler({ db }, process.env.SCOUT_SECRET ?? "")
 Bun.serve({ port: 3001, hostname: "127.0.0.1", fetch, idleTimeout: 120 })
 console.log("Scout API ready on port 3001")
-for (const row of await recoverable(db.query)) {
-  await ctx.dispatch(row.status === "assessing" ? "assess" : "campaign", row.id, row.generation)
+
+async function run({ task, id, generation }: Pick<Job, "task" | "id" | "generation">) {
+  try {
+    if (task === "assess") return await assess(db, id)
+    await prepare(db, id)
+    const [c] = await db.query<{ hour: number }>("SELECT hour FROM campaigns WHERE project_id=$1", [id])
+    let hour = c.hour
+    while (true) {
+      const running = await tick(db, id, generation, hour++)
+      await recalculate(db, id, hour)
+      if (!running) break
+      await new Promise((resolve) => setTimeout(resolve, pace))
+    }
+  } catch (error) {
+    console.error(error)
+    if (task === "assess") await failAssessment(db, id)
+    else await pause(db, id, generation, error)
+  }
 }
+
+// Local timers disappear on restart. Recover acknowledged jobs before polling for new ones.
+for (const row of await recoverable(db.query)) void run(row)
+startRelay(db, async (job) => {
+  setTimeout(() => void run(job), 0)
+  return "local-" + job.id + "-" + job.generation
+})

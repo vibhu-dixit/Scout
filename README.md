@@ -29,16 +29,22 @@ Creating a project saves its requirements and queues the initial assessment. App
 
 ### Drizzle and PostgreSQL
 
-The [Drizzle schema](packages/db/schema.ts) defines 14 tables covering profiles, skills, referrals, projects, campaigns, applications, reservations, jobs, events, forecasts and the budget ledger. The [initial SQL migration](packages/db/migrations/0000_scout.sql) creates the tables, keys and indexes. The [store](packages/db/store.ts) records applied migrations and seeds an empty directory. The [PostgreSQL adapter](packages/db/postgres.ts) uses Drizzle to bind SQL parameters and run transactions through a connection pool.
+The [Drizzle schema](packages/db/schema.ts) defines 16 tables covering profiles, skills, referrals, projects, campaigns, applications, reservations, jobs, events, forecasts and the budget ledger. The [initial SQL migration](packages/db/migrations/0000_scout.sql) creates the tables, keys and indexes. The [dispatch migration](packages/db/migrations/0001_dispatch.sql) adds request receipts and a durable queue. The [store](packages/db/store.ts) records applied migrations and seeds an empty directory. The [PostgreSQL adapter](packages/db/postgres.ts) uses Drizzle to bind SQL parameters and run transactions through a connection pool.
 
 The [campaign transaction](packages/db/campaign.ts) connects the hiring decision to the financial records. For example, a candidate asking $100 per hour for ten hours through a referral requires a **$1,000 compensation hold** and a **$15 outreach fee**.
 
-1. Scout locks the project and candidate rows in a consistent order, then checks hours reserved by other campaigns.
+1. Scout locks the project and only the selected batch of up to 20 experts in ID order. It rechecks hours after acquiring those locks and retries a conflicting selection up to three times.
 2. It writes the application and outreach job, holds the expert's hours and compensation, and charges the fee in one transaction.
 3. A confirmation books the hours and commits the compensation. A decline, timeout or cancellation releases the hold. The outreach fee stays charged.
 4. Before committing, Scout checks that the ledger equals committed spending plus outstanding holds and stays within budget. A failed check rolls back the step.
 
 Unique application and event keys prevent duplicate responses from charging the same expert twice. Forecast snapshots preserve the assumptions and results for each scenario and campaign hour.
+
+### Retrying requests and dispatches
+
+The web client sends a fresh UUID in `Idempotency-Key` for each mutation and reuses it on a transport retry. API callers can supply the same header for create, approve, cancel and resume. Replaying a key with the same validated input returns the recorded result. Reusing it for a different operation or input returns HTTP 409. Requests without a key retain the original behavior.
+
+The [dispatch relay](packages/db/dispatch.ts) writes the receipt, project change and queue entry in one transaction. Multiple API processes can claim different jobs using `FOR UPDATE SKIP LOCKED`. A lost submission is eligible for another attempt when its 60-second lease expires. Failed submissions back off up to five minutes. The current attempt number prevents a late acknowledgement from replacing a newer one.
 
 ### Trigger.dev
 
@@ -53,7 +59,7 @@ Unique application and event keys prevent duplicate responses from charging the 
 | `process-response` | Simulates a candidate's response and records its due hour. The worker can process up to 20 jobs concurrently. |
 | `recalculate-feasibility` | Saves a new forecast after a batch of responses using current progress, spending and remaining supply. |
 
-A simulated hour is paced at two seconds plus processing time. Candidate jobs use idempotency keys, and campaign updates check the expected hour and worker generation. If a run fails, Scout can pause the campaign. **Resume** starts a new generation from the saved state. Real task retries appear in Trigger.dev, while simulated provider failures appear in the campaign monitor.
+A simulated hour is paced at two seconds plus processing time. The API uses a stable dispatch key for each project, operation and generation. Child tasks use explicit global keys scoped to the task and environment, with a seven-day lifetime. Steps include the simulated hour and candidate jobs include the expert ID. PostgreSQL still checks job status, generation and expected hour when applying updates. If a run fails, Scout can pause the campaign. **Resume** starts a new generation from the saved state. Real task retries appear in Trigger.dev, while simulated provider failures appear in the campaign monitor.
 
 ### Decision engine
 
@@ -104,6 +110,14 @@ bun run worker
 Leave the worker running once it lists the six tasks. In a second terminal, run `bun run dev`. Sign in at [http://127.0.0.1:3000](http://127.0.0.1:3000) with `SCOUT_SECRET`.
 
 For a first run, select **New project**, change the target to four and choose **Estimate feasibility**. Inspect `estimate-feasibility` in Trigger.dev. Once the report is ready, choose **Normal** and select **Approve & launch**. Follow `run-campaign` and its child jobs alongside the monitor.
+
+## Operating a deployment
+
+Run `bun run db:setup` before starting the updated API. The migration preserves existing profiles and campaigns. Use a separate PostgreSQL database for each environment. For a hosted Trigger.dev worker, configure its `DATABASE_URL` in the target environment with a reachable database endpoint. Keep the matching environment's `TRIGGER_SECRET_KEY` on the API server. The local Docker address only works for local workers.
+
+Use `bun run worker:deploy` to deploy the tasks after validating the selected project and environment. The worker queues limit concurrent assessments, discovery and recalculations to four each, strategy updates to eight and candidate jobs to twenty. These are initial limits. Size the database connection budget for all API and worker processes, or use a connection pooler. Each process can open up to eight connections.
+
+Check `dispatch_queue` for overdue entries with no run ID, repeated attempts or a last error. Correlate the recorded run ID with Trigger.dev logs. A paused campaign can be resumed from the monitor. A failed assessment is marked separately so the operator can retry with a new project. Keep the API behind a trusted HTTPS proxy with request limits if exposing it beyond localhost. This is a single-operator simulator.
 
 ## Tests and experiments
 

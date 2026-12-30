@@ -4,8 +4,7 @@ import { discover } from "../recruitment"
 import { network, search, type Store } from "../db/store"
 import { create, list, detail, approve, cancel, resume, projectRow } from "../db/campaign"
 
-export type Dispatch = (task: "assess" | "campaign", id: string, generation: number) => Promise<void>
-export type Context = { db: Store; dispatch: Dispatch }
+export type Context = { db: Store; requestKey?: string }
 const id = z.object({ id: z.uuid() })
 const procedure = <T extends z.ZodType, R>(
   input: T,
@@ -34,28 +33,25 @@ export const procedures = {
   detail: procedure(id, async ({ db }, input) => db.transaction((q) => detail(q, input.id))),
   create: procedure(
     project,
-    async ({ db, dispatch }, input) => {
-      const id = await create(db, input)
-      await dispatch("assess", id, 0)
+    async ({ db, requestKey }, input) => {
+      const id = await create(db, input, requestKey)
       return { id }
     },
     true,
   ),
   approve: procedure(
     id.extend({ preset: z.enum(presets) }),
-    async ({ db, dispatch }, input) => {
-      await approve(db, input.id, input.preset)
-      await dispatch("campaign", input.id, 0)
+    async ({ db, requestKey }, input) => {
+      await approve(db, input.id, input.preset, requestKey)
       return { id: input.id }
     },
     true,
   ),
-  cancel: procedure(id, async ({ db }, input) => cancel(db, input.id), true),
+  cancel: procedure(id, async ({ db, requestKey }, input) => cancel(db, input.id, requestKey), true),
   resume: procedure(
     id,
-    async ({ db, dispatch }, input) => {
-      const generation = await resume(db, input.id)
-      await dispatch("campaign", input.id, generation)
+    async ({ db, requestKey }, input) => {
+      await resume(db, input.id, requestKey)
       return { id: input.id }
     },
     true,

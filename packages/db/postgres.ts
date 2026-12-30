@@ -4,7 +4,8 @@ import { sql, type SQL } from "drizzle-orm"
 import * as schema from "./schema"
 import type { Query, Store } from "./store"
 export function postgres(url: string) {
-  const pool = new Pool({ connectionString: url })
+  const pool = new Pool({ connectionString: url, max: 8, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000 })
+  pool.on("error", (error) => console.error("Idle PostgreSQL connection failed", error.name))
   const db = drizzle(pool, { schema })
   const query =
     (client: Pick<typeof db, "execute">): Query =>

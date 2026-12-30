@@ -6,7 +6,7 @@ import { Button } from "./ui/button"
 
 const names = { pool: "Expert pool", referral: "Referrals", outbound: "Outbound" }
 function Status({ value }: { value: string }) {
-  return <span className={"status " + value}><i />{value}</span>
+  return <span className={"status " + value}><i />{value.replaceAll("_", " ")}</span>
 }
 function Bar({ value }: { value: number }) {
   return <div className="bar"><span style={{ width: Math.min(100, value * 100) + "%" }} /></div>
@@ -120,6 +120,7 @@ export function Report({ detail: d, launch, busy, go }: {
   const p = d.requirements
   const active = d.history.filter((s) => ["base", "adaptive"].includes(s.scenario))
   const r = active.at(-1)?.report
+  if (d.status === "assessment_failed") return <p role="alert">Assessment failed. Check the worker logs and create a new project to retry.</p>
   if (!r) return <section className="panel"><p role="status">Estimating feasibility across 10,000 scenarios…</p></section>
   return <>
     <div className="row">

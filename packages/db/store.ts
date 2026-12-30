@@ -8,14 +8,18 @@ export interface Store {
   query: Query
   transaction<T>(fn: (query: Query) => Promise<T>): Promise<T>
 }
+const migrations = ["0000_scout", "0001_dispatch"]
+
 export async function migrate(db: Store) {
-  const source = await readFile(new URL("./migrations/0000_scout.sql", import.meta.url), "utf8")
   await db.transaction(async (q) => {
     await q("CREATE TABLE IF NOT EXISTS scout_migrations(version text PRIMARY KEY)")
-    if (
-      (await q("INSERT INTO scout_migrations VALUES ('0000') ON CONFLICT DO NOTHING RETURNING version"))
-        .length
-    ) {
+    for (const name of migrations) {
+      const version = name.split("_")[0]
+      const claimed = await q(
+        "INSERT INTO scout_migrations VALUES ($1) ON CONFLICT DO NOTHING RETURNING version", [version],
+      )
+      if (!claimed.length) continue
+      const source = await readFile(new URL("./migrations/" + name + ".sql", import.meta.url), "utf8")
       for (const statement of source.split(";")) if (statement.trim()) await q(statement)
     }
   })

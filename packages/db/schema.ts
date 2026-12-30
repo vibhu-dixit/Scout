@@ -143,6 +143,7 @@ export const jobs = pgTable(
   (t) => [
     primaryKey({ columns: [t.projectId, t.expertId] }),
     applicationRef(t),
+    index("jobs_by_due").on(t.projectId, t.due),
     index("pending_jobs")
       .on(t.projectId, t.due)
       .where(sql`${t.status}='pending'`),
@@ -175,3 +176,23 @@ export const transactions = pgTable(
   { ...applicationKey(), kind: text(), cents: integer().notNull() },
   (t) => [primaryKey({ columns: [t.projectId, t.expertId, t.kind] }), applicationRef(t)],
 )
+
+export const mutationRequests = pgTable("mutation_requests", {
+  key: uuid().primaryKey(),
+  fingerprint: text().notNull(),
+  result: jsonb(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const dispatchQueue = pgTable("dispatch_queue", {
+  projectId: uuid("project_id").notNull().references(() => projects.id),
+  task: text().notNull(),
+  generation: integer().notNull(),
+  availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+  attempts: integer().notNull().default(0),
+  runId: text("run_id"),
+  lastError: text("last_error"),
+}, (t) => [
+  primaryKey({ columns: [t.projectId, t.task, t.generation] }),
+  index("dispatch_ready").on(t.availableAt).where(sql`${t.runId} IS NULL`),
+])
