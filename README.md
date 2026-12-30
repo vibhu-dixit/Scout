@@ -9,6 +9,58 @@ The directory, professional relationships and responses are synthetic. Scout sen
 Suppose a lab needs **40 penetration testers** with five years of experience, an assessment score of at least 80% and ten available hours each. It has **$50,000 and 72 hours** to confirm the group.
 
 The default directory contains 2,000 experts across six domains. With seed 42, Scout identifies 135 eligible experts. Across 10,000 trials it estimates an **85.43% chance of fulfillment**, 39.84 expected confirmations and $39,277 in projected spending. You can compare a higher budget, a longer deadline or a smaller target before launching a campaign.
+## Platform snapshots
+
+This walkthrough follows a simulated recruitment campaign for **20 experts** with a **$50,000 budget**. Scout projected spending of about **$26,000**. The campaign ended up spending about **$28,000**, leaving roughly **$22,000** of the budget unused.
+
+### 1. Start a project
+
+The dashboard shows each project's status, feasibility estimate and budget usage. Select **New project** to create a recruitment request.
+
+<img src="https://github.com/user-attachments/assets/10acea71-fc2f-4e2a-af34-b332ce5e59a1" alt="Scout dashboard with the New project button and project overview" width="100%" />
+
+Set the required skills, experience, quality threshold, headcount, hours per expert, budget and deadline. Select **Estimate feasibility** to see how likely the project is to meet those constraints.
+
+<img src="https://github.com/user-attachments/assets/a1ecdcbb-497d-4c50-ac7b-620248ff549f" alt="Project creation form with fields for skills, expert count, hours, budget and deadline" width="100%" />
+
+### 2. Review the feasibility forecast
+
+Scout runs thousands of simulations to estimate the probability of confirming enough experts on time and within budget. For this project, the estimated cost was **$26,000**, about **$24,000 below budget**.
+
+<img src="https://github.com/user-attachments/assets/5e2f3be6-82d2-47c3-9876-f825e97057b8" alt="Feasibility report for 20 experts showing the forecast distribution and projected spending" width="100%" />
+
+### 3. Explore the referral network
+
+The **Network explorer** shows how Scout discovers qualified experts through professional connections. Select a candidate to trace the referral path and inspect the factors behind their ranking.
+
+<img src="https://github.com/user-attachments/assets/6c056479-7bb4-4ded-a76a-a34f9a64baeb" alt="Network explorer showing a referral path and ranked experts" width="100%" />
+
+### 4. Follow the campaign in Trigger.dev
+
+After approval, `run-campaign` coordinates outreach. Each cycle processes responses and decides which candidates to contact next. When a batch of responses arrives, Scout updates the feasibility forecast.
+
+<img src="https://github.com/user-attachments/assets/16b20f25-a70e-41cb-81a4-a599462d04ed" alt="Trigger.dev run trace showing a campaign and its child tasks" width="100%" />
+
+The run history shows how `optimize-strategy` and `recalculate-feasibility` repeat as the campaign progresses.
+
+<img src="https://github.com/user-attachments/assets/14afae06-785a-464b-ab4f-0e3834912d0a" alt="Trigger.dev task history showing repeated strategy and feasibility updates" width="100%" />
+
+<details>
+<summary>View the logs for an individual campaign job</summary>
+
+Open a run in Trigger.dev to inspect its logs and follow the job through the campaign.
+
+<img src="https://github.com/user-attachments/assets/5a8fe84d-b5ea-41d1-9cb8-60308e8af4aa" alt="Trigger.dev logs for an individual campaign job" width="100%" />
+
+</details>
+
+### 5. Compare the result with the forecast
+
+The **Campaign monitor** tracks confirmations, pending jobs, committed spending and reserved funds. This simulation spent about **$28,000** — roughly **$2,000 above the forecast** and **$22,000 below budget**.
+
+<img src="https://github.com/user-attachments/assets/5b291efb-34a8-4bcd-953c-1a661e9180f6" alt="Campaign monitor showing recruitment progress and approximately $28,000 in simulated spending" width="100%" />
+
+## What each Page means
 
 | View | What it shows |
 | --- | --- |
@@ -20,6 +72,7 @@ The default directory contains 2,000 experts across six domains. With seed 42, S
 | Campaign monitor | Live confirmations, outstanding jobs, reserved funds, channel performance, forecast history and recent failures. |
 
 Each expert must have **every required skill**. The default seed gives each profile skills from a single domain, so some cross-domain combinations have no matches. An existing database can contain a larger directory. Running setup again preserves its profiles and history.
+
 
 ## How the platform works
 
