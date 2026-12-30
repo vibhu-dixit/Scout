@@ -28,7 +28,7 @@ test("directory seed and authenticated API", async () => {
     method: "POST", headers: { origin }, body: JSON.stringify({ secret: "operator-test-secret" }),
   }))
   const cookie = login.headers.get("set-cookie")!.split(";")[0]
-  expect((await api(new Request(url + "trpc/projects", { headers: { cookie } }))).status).toBe(200)
+  expect((await api(new Request(url + "trpc/projects?input=%7B%7D", { headers: { cookie } }))).status).toBe(200)
   expect((await api(new Request(url + "trpc/create", {
     method: "POST", headers: { cookie, origin: "https://example.org" },
   }))).status).toBe(403)
@@ -67,9 +67,10 @@ test("competing relays claim once and recover a lost acknowledgement", async () 
     sent.push(job.id)
     return "run-" + job.id
   }
+  const ready = await db.query<{ project_id: string }>("SELECT project_id FROM dispatch_queue WHERE run_id IS NULL")
   await Promise.all(Array.from({ length: 12 }, () => deliver(db, send)))
-  expect(sent.length).toBe(3)
-  expect(new Set(sent).size).toBe(3)
+  expect(sent.length).toBe(ready.length)
+  expect(sent.sort()).toEqual(ready.map((job) => job.project_id).sort())
   const id = await create(db, example)
   await deliver(db, async () => { throw new Error("temporary outage") })
   const [pending] = await db.query<{ attempts: number; run_id: string | null; last_error: string }>(
