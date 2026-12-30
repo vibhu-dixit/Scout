@@ -21,6 +21,67 @@ The default directory contains 2,000 experts across six domains. With seed 42, S
 
 Each expert must have **every required skill**. The default seed gives each profile skills from a single domain, so some cross-domain combinations have no matches. An existing database can contain a larger directory. Running setup again preserves its profiles and history.
 
+## Platform snapshots
+
+Follow a 20-expert project from setup to simulated recruitment. This example uses a **$50,000 budget**. Scout projected spending of about **$26,000**, and the simulated campaign spent about **$28,000**.
+
+<details>
+<summary><strong>Dashboard and project setup</strong></summary>
+
+The dashboard shows each project's status, feasibility and budget usage. Select **New project** to define a recruitment request.
+
+<img src="https://github.com/user-attachments/assets/10acea71-fc2f-4e2a-af34-b332ce5e59a1" alt="Scout dashboard with the New project button, project overview and recruitment progress" width="100%" />
+
+Set the required skills, minimum experience and quality, hours per expert, headcount, budget and deadline. Select **Estimate feasibility** to compare scenarios.
+
+<img src="https://github.com/user-attachments/assets/a1ecdcbb-497d-4c50-ac7b-620248ff549f" alt="Create Project form with skill selection, expert count, hours, budget and deadline" width="100%" />
+
+</details>
+
+<details>
+<summary><strong>Feasibility report</strong></summary>
+
+Scout estimates how often the project meets its headcount, budget and deadline together. For this request, the projected cost was about **$26,000**, roughly **$24,000 below budget**.
+
+<img src="https://github.com/user-attachments/assets/5e2f3be6-82d2-47c3-9876-f825e97057b8" alt="Feasibility report for 20 experts showing the fulfillment forecast and estimated spending against a $50,000 budget" width="100%" />
+
+</details>
+
+<details>
+<summary><strong>Expert discovery and referrals</strong></summary>
+
+The Network explorer traces professional connections from the existing expert pool. Select a candidate to inspect the referral path and see how their skills, quality, reliability and availability contribute to their ranking.
+
+<img src="https://github.com/user-attachments/assets/6c056479-7bb4-4ded-a76a-a34f9a64baeb" alt="Network explorer showing a referral path and ranked experts with individual score contributions" width="100%" />
+
+</details>
+
+<details>
+<summary><strong>Campaign execution in Trigger.dev</strong></summary>
+
+After approval, `run-campaign` coordinates the outreach jobs. Each cycle processes due responses and allocates the next batch. Scout recalculates feasibility when a batch of responses arrives.
+
+<img src="https://github.com/user-attachments/assets/16b20f25-a70e-41cb-81a4-a599462d04ed" alt="Trigger.dev run trace showing the campaign and its child tasks" width="100%" />
+
+The task history shows repeated strategy updates and feasibility calculations as the campaign progresses.
+
+<img src="https://github.com/user-attachments/assets/14afae06-785a-464b-ab4f-0e3834912d0a" alt="Trigger.dev task history with repeated optimize-strategy and recalculate-feasibility runs" width="100%" />
+
+Open an individual run to inspect its logs and trace a job through the campaign.
+
+<img src="https://github.com/user-attachments/assets/5a8fe84d-b5ea-41d1-9cb8-60308e8af4aa" alt="Trigger.dev logs for an individual campaign job" width="100%" />
+
+</details>
+
+<details>
+<summary><strong>Campaign results</strong></summary>
+
+The Campaign monitor tracks confirmations, pending jobs, committed spending and outstanding holds. This simulation spent about **$28,000**, roughly **$2,000 above the forecast** and **$22,000 below budget**.
+
+<img src="https://github.com/user-attachments/assets/5b291efb-34a8-4bcd-953c-1a661e9180f6" alt="Scout campaign monitor showing recruitment progress and about $28,000 in simulated spending" width="100%" />
+
+</details>
+
 ## How the platform works
 
 The [Next.js interface](apps/web/app/page.tsx) sends requests through a same-origin proxy to the Bun API. The [tRPC router](packages/api/trpc.ts) connects queries and mutations to [shared procedures](packages/api/procedures.ts). Zod validates project inputs, and the [HTTP handler](packages/api/server.ts) checks the operator session and the origin of writes.
