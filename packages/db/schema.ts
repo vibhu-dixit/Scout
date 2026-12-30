@@ -1,5 +1,6 @@
 import {
   pgTable,
+  type AnyPgColumn,
   integer,
   text,
   uuid,
@@ -102,7 +103,7 @@ export const applications = pgTable(
   },
   (t) => [primaryKey({ columns: [t.projectId, t.expertId] })],
 )
-const applicationRef = (t: ReturnType<typeof applicationKey>) =>
+const applicationRef = (t: { projectId: AnyPgColumn; expertId: AnyPgColumn }) =>
   foreignKey({
     columns: [t.projectId, t.expertId],
     foreignColumns: [applications.projectId, applications.expertId],
