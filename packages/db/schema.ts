@@ -15,6 +15,25 @@ import {
 import { sql } from "drizzle-orm"
 import type { Project, Candidate } from "../shared"
 import type { Forecast } from "../feasibility"
+export const benchmarkResponses = pgTable("benchmark_responses", {
+  id: integer().primaryKey(),
+  platform: text().notNull(),
+  high: boolean().notNull(),
+  completed: boolean().notNull(),
+  seconds: integer().notNull(),
+  started: timestamp().notNull(),
+  ended: timestamp().notNull(),
+  recorded: timestamp().notNull(),
+}, t => [check("benchmark_responses_seconds_check", sql`${t.seconds}>0`)])
+
+export const benchmarks = pgTable("benchmarks", {
+  id: uuid().primaryKey(),
+  config: jsonb().$type<import("../simulator/benchmark").Config>().notNull(),
+  result: jsonb().$type<import("../simulator/benchmark").Result>(),
+  error: text(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const experts = pgTable(
   "experts",
   {

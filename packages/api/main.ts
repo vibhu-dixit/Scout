@@ -3,10 +3,15 @@ import { postgres } from "../db/postgres"
 import { startRelay } from "../db/dispatch"
 import { handler } from "./server"
 import { transport } from "./trpc"
-import type { estimateFeasibility, runCampaign } from "../../trigger/tasks"
+import type { estimateFeasibility, runCampaign, runBenchmark } from "../../trigger/tasks"
 
 const db = postgres(process.env.DATABASE_URL!)
-Bun.serve({ port: 3001, hostname: "127.0.0.1", fetch: handler({ db }, process.env.SCOUT_SECRET ?? "", transport) })
+Bun.serve({ port: 3001, hostname: "127.0.0.1", fetch: handler({
+  db,
+  dispatchBenchmark: async id => {
+    await tasks.trigger<typeof runBenchmark>("run-benchmark", { id }, { idempotencyKey: "benchmark-" + id })
+  },
+}, process.env.SCOUT_SECRET ?? "", transport) })
 
 startRelay(db, async ({ task, id, generation }) => {
   const options = { idempotencyKey: task + "-" + id + "-" + generation, idempotencyKeyTTL: "7d" }

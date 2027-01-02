@@ -6,10 +6,12 @@ import { useQuery } from "../hooks/use-query"
 import { Button } from "../components/ui/button"
 import { Dashboard, Report, Monitor } from "../components/projects"
 import { Create, Experts, Explorer } from "../components/directory"
+import { Benchmarks } from "../components/benchmarks"
 
 const pages = [
   ["Dashboard", LayoutDashboard], ["Expert directory", Users], ["Network explorer", Network],
   ["Feasibility report", ChartNoAxesCombined], ["Campaign monitor", RadioTower], ["Create project", Plus],
+  ["Benchmarks", ChartNoAxesCombined],
 ] as const
 
 function Logo() {
@@ -113,6 +115,7 @@ export default function Home() {
         <small>Workspace</small>
         {pages.slice(0, 3).map(([title, Icon], i) =>
           <button key={title} aria-current={page === i ? "page" : undefined} onClick={() => go(i)}><Icon />{title}</button>)}
+        <button aria-current={page === 6 ? "page" : undefined} onClick={() => go(6)}><ChartNoAxesCombined />Benchmarks</button>
         <small>Recruitment</small>
         {pages.slice(3, 5).map(([title, Icon], i) =>
           <button key={title} aria-current={page === i + 3 ? "page" : undefined} onClick={() => go(i + 3)}><Icon />{title}</button>)}
@@ -145,6 +148,7 @@ export default function Home() {
         {(error || rows.error || catalog.error || detail.error) &&
           <p role="alert">{error || rows.error || catalog.error || detail.error}</p>}
         {!rows.data || !catalog.data ? <p role="status">Loading workspace…</p>
+          : page === 6 ? <Benchmarks />
           : page === 5 ? <Create catalog={catalog.data} busy={busy} submit={(p) => act(async () => {
             const result = await call("create", p)
             go(3, result.id)

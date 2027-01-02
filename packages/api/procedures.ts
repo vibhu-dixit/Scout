@@ -4,7 +4,11 @@ import { discover } from "../recruitment"
 import { network, search, type Store } from "../db/store"
 import { create, list, detail, approve, cancel, resume, projectRow } from "../db/campaign"
 
-export type Context = { db: Store; requestKey?: string }
+import { config } from "../simulator/benchmark"
+import { history, type Job } from "../db/benchmark"
+import { mutate } from "../db/dispatch"
+
+export type Context = { db: Store; requestKey?: string; dispatchBenchmark?: (id: string) => Promise<void> }
 const id = z.object({ id: z.uuid() })
 const procedure = <T extends z.ZodType, R>(
   input: T,
@@ -13,6 +17,30 @@ const procedure = <T extends z.ZodType, R>(
 ) => ({ input, run, mutation })
 
 export const procedures = {
+  benchmarks: procedure(z.object({ id: z.uuid().optional() }), async ({ db }, input) => {
+    const jobs = await db.query<Omit<Job, "result">>(
+      "SELECT id,config,error FROM benchmarks ORDER BY created_at DESC,id LIMIT 50",
+    )
+    const selected = input.id ?? jobs[0]?.id
+    const [job] = selected ? await db.query<Job>("SELECT id,config,error,result FROM benchmarks WHERE id=$1", [selected]) : []
+    return { jobs, job: job ?? null, history: await history(db) }
+  }),
+  startBenchmark: procedure(config, async ({ db, requestKey, dispatchBenchmark }, options) => {
+    if (!dispatchBenchmark) throw Error("Benchmark worker unavailable")
+    if (options.mode === "empirical" && !(await history(db)).length) throw Error("Run bun run benchmark:ingest first")
+    const job = await mutate(db, requestKey, { benchmark: options }, async q => {
+      const id = crypto.randomUUID()
+      await q("INSERT INTO benchmarks(id,config) VALUES ($1,$2)", [id, JSON.stringify(options)])
+      return { id }
+    })
+    try {
+      await dispatchBenchmark(job.id)
+    } catch {
+      await db.query("UPDATE benchmarks SET error='Worker dispatch failed' WHERE id=$1 AND result IS NULL", [job.id])
+      throw Error("Worker dispatch failed")
+    }
+    return job
+  }, true),
   catalog: procedure(z.object({}), async ({ db }) => {
     const skills = await db.query<{ name: string }>("SELECT name FROM skills ORDER BY name")
     const domains = await db.query<{ domain: string }>("SELECT DISTINCT domain FROM experts ORDER BY domain")

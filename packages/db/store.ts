@@ -8,7 +8,7 @@ export interface Store {
   query: Query
   transaction<T>(fn: (query: Query) => Promise<T>): Promise<T>
 }
-const migrations = ["0000_scout", "0001_dispatch"]
+const migrations = ["0000_scout", "0001_dispatch", "0002_benchmark"]
 
 export async function migrate(db: Store) {
   await db.transaction(async (q) => {

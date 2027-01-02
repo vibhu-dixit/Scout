@@ -1,7 +1,15 @@
 import { idempotencyKeys, task, wait } from "@trigger.dev/sdk"
 import { postgres } from "../packages/db/postgres"
 import { prepare, assess, processResponse, tick, recalculate, pause, failAssessment } from "../packages/db/campaign"
+import { execute, fail } from "../packages/db/benchmark"
 const db = postgres(process.env.DATABASE_URL!)
+
+export const runBenchmark = task({
+  id: "run-benchmark",
+  queue: { concurrencyLimit: 2 },
+  run: async ({ id }: { id: string }) => execute(db, id),
+  onFailure: async ({ payload }) => fail(db, payload.id),
+})
 type Run = { id: string; generation: number }
 
 // Parent retries and independent replays share these keys within each task and environment.

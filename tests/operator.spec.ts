@@ -7,6 +7,21 @@ async function login(page: Page) {
   await expect(page.getByText("New project")).toBeVisible()
 }
 
+test("operator can run and inspect a synthetic benchmark without imported data", async ({ page }) => {
+  await login(page)
+  await page.getByRole("button", { name: "Benchmarks" }).click()
+  await page.getByRole("combobox", { name: "Mode" }).selectOption("synthetic")
+  await page.getByRole("combobox", { name: "Scenario" }).selectOption("shift")
+  await page.getByLabel("Runs").fill("5")
+  await page.getByRole("button", { name: "Run benchmark" }).click()
+  await expect(page.locator("tbody tr")).toHaveCount(7, { timeout: 15000 })
+  await page.getByLabel("Strategy", { exact: true }).selectOption({ label: "Cost-aware Thompson" })
+  await page.getByRole("slider").fill("9")
+  await expect(page.getByText(/Budget checkpoint 50%/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByText("Simulated high-quality responses")).toBeVisible()
+})
+
 test("operator can inspect profiles, create a project, compare scenarios and finish a campaign", async ({ page }) => {
   await login(page)
   await page.getByRole("button", { name: "Expert directory" }).click()

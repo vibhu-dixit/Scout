@@ -13,6 +13,8 @@ const action = t.procedure.use(async ({ next }) => {
   return result
 })
 export const router = t.router({
+  benchmarks: action.input(p.benchmarks.input).query(({ ctx, input }) => p.benchmarks.run(ctx, input)),
+  startBenchmark: action.input(p.startBenchmark.input).mutation(({ ctx, input }) => p.startBenchmark.run(ctx, input)),
   catalog: action.input(p.catalog.input).query(({ ctx, input }) => p.catalog.run(ctx, input)),
   directory: action.input(p.directory.input).query(({ ctx, input }) => p.directory.run(ctx, input)),
   projects: action.input(p.projects.input).query(({ ctx, input }) => p.projects.run(ctx, input)),

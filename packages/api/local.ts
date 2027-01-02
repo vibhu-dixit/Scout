@@ -3,12 +3,18 @@ import { migrate, seedDirectory } from "../db/store"
 import { assess, tick, prepare, recoverable, pause, recalculate, failAssessment } from "../db/campaign"
 import { startRelay, type Job } from "../db/dispatch"
 import { handler } from "./server"
+import { execute, fail } from "../db/benchmark"
 
 const db = local(process.env.SCOUT_DATA ?? ".scout/data")
 await migrate(db)
 await seedDirectory(db)
 const pace = Number(process.env.SCOUT_PACE_MS ?? 2000)
-const fetch = handler({ db }, process.env.SCOUT_SECRET ?? "")
+const fetch = handler({
+  db,
+  dispatchBenchmark: async id => {
+    setTimeout(() => void execute(db, id).catch(() => fail(db, id)), 0)
+  },
+}, process.env.SCOUT_SECRET ?? "")
 Bun.serve({ port: 3001, hostname: "127.0.0.1", fetch, idleTimeout: 120 })
 console.log("Scout API ready on port 3001")
 

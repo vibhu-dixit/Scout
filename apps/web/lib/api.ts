@@ -8,7 +8,7 @@ export type Catalog = Output<"catalog">
 export type Directory = Output<"directory">
 
 export async function call<K extends keyof Routes>(name: K, input: z.input<Routes[K]["input"]>): Promise<Output<K>> {
-  const mutation = ["create", "approve", "cancel", "resume"].includes(name)
+  const mutation = ["create", "approve", "cancel", "resume", "startBenchmark"].includes(name)
   const query = mutation ? "" : "?input=" + encodeURIComponent(JSON.stringify(input))
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   if (mutation) headers["Idempotency-Key"] = crypto.randomUUID()
