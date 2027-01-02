@@ -8,7 +8,7 @@ The directory, professional relationships and responses are synthetic. Scout sen
 
 The experimental branch compares seven allocation strategies using 2,076 paid survey responses from MTurk, CloudResearch, Prolific, and Qualtrics. Its Benchmarks dashboard shows how many high-quality responses each strategy can obtain under a fixed budget, with and without historical quality estimates and after a simulated price increase.
 
-[Explore the dataset, dashboard screenshots, and results on `experiment/real-data-benchmark`](https://github.com/vibhu-dixit/Scout/tree/experiment/real-data-benchmark#readme)
+[Explore the dataset, dashboard screenshots, and results on `experiment/real-data-benchmark`](https://github.com/vibhu-dixit/Scout/tree/experiment/real-data-benchmark)
 
 ## What you can do
 
