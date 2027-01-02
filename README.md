@@ -4,6 +4,12 @@ Scout helps a research team decide whether it can recruit enough specialists by 
 
 The directory, professional relationships and responses are synthetic. Scout sends no messages to real people. The forecasts describe the simulation and should be interpreted within that model.
 
+## Real-data recruitment benchmark
+
+The experimental branch compares seven allocation strategies using 2,076 paid survey responses from MTurk, CloudResearch, Prolific, and Qualtrics. Its Benchmarks dashboard shows how many high-quality responses each strategy can obtain under a fixed budget, with and without historical quality estimates and after a simulated price increase.
+
+[Explore the dataset, dashboard screenshots, and results on `experiment/real-data-benchmark`](https://github.com/vibhu-dixit/Scout/tree/experiment/real-data-benchmark#readme)
+
 ## What you can do
 
 Suppose a lab needs **40 penetration testers** with five years of experience, an assessment score of at least 80% and ten available hours each. It has **$50,000 and 72 hours** to confirm the group.
